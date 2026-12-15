@@ -38,7 +38,7 @@ services:
 
   frontend:
     build:
-      context: ../front
+      context: ../../front/product-front
       dockerfile: Dockerfile.frontend
     container_name: frontend-container
     restart: always

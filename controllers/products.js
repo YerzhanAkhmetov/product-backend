@@ -1,5 +1,20 @@
 const Product = require('../models/product');
 const fs = require('fs'); // Подключаем модуль File System
+const path = require('path');
+
+// Безопасно удаляем файл картинки: если файла уже нет — не падаем.
+// path.basename оставляет только имя файла, чтобы нельзя было выйти из папки assets.
+function removeImageFile(imageUrl) {
+    if (!imageUrl) return;
+    const fileName = path.basename(imageUrl);
+    try {
+        fs.unlinkSync(path.join(__dirname, '..', 'assets', fileName));
+    } catch (error) {
+        if (error.code !== 'ENOENT') {
+            console.error('Не удалось удалить картинку:', fileName, error.message);
+        }
+    }
+}
 
 
 const getProducts = async (req, res) => {
@@ -43,27 +58,21 @@ const createProduct = async (req, res) => {
         errors.productImage = { message: "Добавь картинку!" }
     }
     if (Object.keys(errors).length > 0) {
+        // Картинка уже сохранена multer'ом — удаляем, чтобы не копился мусор
+        if (req.file) removeImageFile(req.file.filename);
         return res.status(400).json(errors)
     }
 
     try {
         const { name, price, description, category } = req.body;
-        
+
         // Ensure price is a number
         const numericPrice = Number(price);
         if (isNaN(numericPrice)) {
+            removeImageFile(req.file.filename);
             return res.status(400).json({ price: { message: "Цена должна быть числом!" } });
         }
-        
-        // Log the data being sent to the database
-        console.log('Creating product with data:', {
-            name,
-            price: numericPrice,
-            description,
-            category,
-            productImage: `http://localhost:${process.env.PORT}/static/${req.file.filename}`
-        });
-        
+
         const product = await Product.create({
             name,
             price: numericPrice,
@@ -74,10 +83,8 @@ const createProduct = async (req, res) => {
         res.status(200).json(product);
     } catch (error) {
         console.error('Error creating product:', error);
-        res.status(500).json({ 
-            message: 'Не удалось создать товар',
-            error: error.message 
-        });
+        removeImageFile(req.file.filename);
+        res.status(500).json({ message: 'Не удалось создать товар' });
     }
 }
 
@@ -94,13 +101,10 @@ const removeProduct = async (req, res) => {
         }
 
         // Удалить связанный с товаром файл картинки (если он есть)
-        if (product.productImage) {
-            const imagePath = product.productImage.split('/').pop(); // Извлекаем имя файла из URL картинки
-            fs.unlinkSync(`./assets/${imagePath}`); // Удаление файла синхронно (для простоты)
-        }
+        removeImageFile(product.productImage);
 
         // Удалить товар из базы данных
-        await Product.findByIdAndRemove(productId);
+        await Product.findByIdAndDelete(productId);
 
         res.status(200).json({ message: "Товар успешно удален!" });
     } catch (error) {
@@ -125,9 +129,18 @@ const updateProduct = async (req, res) => {
             product.name = req.body.name;
         }
         if (req.body.price) {
-            product.price = req.body.price;
+            const numericPrice = Number(req.body.price);
+            if (isNaN(numericPrice)) {
+                if (req.file) removeImageFile(req.file.filename);
+                return res.status(400).json({ price: { message: "Цена должна быть числом!" } });
+            }
+            product.price = numericPrice;
         }
         if (req.body.description) {
+            if (req.body.description.length > 700) {
+                if (req.file) removeImageFile(req.file.filename);
+                return res.status(400).json({ description: { message: "Слишком длинное описание!" } });
+            }
             product.description = req.body.description;
         }
         if (req.body.category) {
@@ -137,10 +150,7 @@ const updateProduct = async (req, res) => {
         // Если есть новое изображение, удалить старое и сохранить новое изображение
         if (req.file) {
             // Удалить старое изображение (если оно было)
-            if (product.productImage) {
-                const imagePath = product.productImage.split('/').pop();
-                await fs.unlinkSync(`./assets/${imagePath}`);
-            }
+            removeImageFile(product.productImage);
 
             // Сохранить новое изображение
             product.productImage = `http://localhost:${process.env.PORT}/static/${req.file.filename}`;
@@ -152,6 +162,7 @@ const updateProduct = async (req, res) => {
         res.status(200).json({ message: "Товар успешно обновлен!", product: updatedProduct });
     } catch (error) {
         console.error(error); // Выведите ошибку в консоль
+        if (req.file) removeImageFile(req.file.filename);
         res.status(500).json({ message: "Не удалось обновить товар" });
     }
 }
