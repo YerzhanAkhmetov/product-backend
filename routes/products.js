@@ -12,7 +12,20 @@ const storage = multer.diskStorage({
         cb(null, file.fieldname + '-' + Date.now() + path.extname(file.originalname))
     }
 });
-const upload = multer({ storage })
+// Принимаем только картинки и не больше 5 МБ
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const upload = multer({
+    storage,
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        const okExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext);
+        if (ALLOWED_IMAGE_TYPES.includes(file.mimetype) && okExt) {
+            return cb(null, true);
+        }
+        cb(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'productImage'));
+    },
+})
 
 //routes
 router.get('/', getProducts)
